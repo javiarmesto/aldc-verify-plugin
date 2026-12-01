@@ -59,27 +59,8 @@ const M = {
     fullDetail: (p) => `Full detail: ${p}`,
     verifyInternal: (m) => `aldc-verify: internal error, nothing was verified (${m}).`,
 
-    // overlay
-    overlayCommon: 'aldc-verify is active in this repo: the real AL compiler is available and the Stop/SubagentStop hook compiles what you change.',
-    overlayReviewer: [
-      '- Build evidence: if .claude/.aldc-verify/last-report.json exists, read it and cite real errors and warnings (code, file and line) next to BCQuality. If it does not exist or predates the changes, say "build: not-run" and ask for aldc-verify:al-build-validator to be run.',
-      '- Do not run anything: your review is still read-only.',
-    ],
-    overlayWriter: [
-      '- "Verify Build Compiles" / "0 compilation errors": run it with /aldc-verify:al-verify --l1 (or delegate to the aldc-verify:al-build-validator agent) and cite its result line. Never claim it without that result.',
-      '- TDD RED: "the test compiles and describes the behaviour" (compile it with /aldc-verify:al-verify --l1). Running tests needs BC v28+: without a sandbox, report it as not-run.',
-      '- If the mcp__al__al_compile / al_build tools are not available, use aldc-verify instead.',
-      '- Analyzers (L2): /aldc-verify:al-verify without --l1. Only fix warnings on lines you changed.',
-    ],
-    overlayConductor: [
-      '- After each implementation phase, launch the aldc-verify:al-build-validator agent and paste its result into the phase-complete. Pass .claude/.aldc-verify/last-report.json to the reviewer.',
-      '- To deliver, use /aldc-verify:al-go: it verifies, reviews, commits, pushes and opens the draft PR without waiting for anyone.',
-    ],
-    overlayPlanner: ['- In plans, the "compiles" criterion is checked with /aldc-verify:al-verify; include it as a verification step in each phase.'],
-
     // toolchain (SessionStart)
     tcTail: (bc, names) => `BC ${bc}, projects: ${names}. Compile with /aldc-verify:al-verify; the Stop hook compiles what you change.`,
-    tcAldc: 'With ALDC (al-conductor): after each implementation phase launch aldc-verify:al-build-validator and cite its result; to deliver, /aldc-verify:al-go.',
     tcPinnedFrom: 'pinned in .claude/aldc-verify.json',
     tcDefaultFrom: 'plugin default; pin it in .claude/aldc-verify.json',
     tcReady: (what) => `aldc-verify: AL compiler ready (${what}).`,
@@ -170,25 +151,7 @@ const M = {
     fullDetail: (p) => `Detalle completo: ${p}`,
     verifyInternal: (m) => `aldc-verify: error interno, no he verificado nada (${m}).`,
 
-    overlayCommon: 'aldc-verify está activo en este repo: el compilador AL real está disponible y el Stop/SubagentStop hook compila lo que cambies.',
-    overlayReviewer: [
-      '- Evidencia de build: si existe .claude/.aldc-verify/last-report.json, léelo y cita errores y warnings reales (código, fichero y línea) junto a BCQuality. Si no existe o es anterior a los cambios, di "build: not-run" y pide que se ejecute aldc-verify:al-build-validator.',
-      '- No ejecutes nada: tu revisión sigue siendo de solo lectura.',
-    ],
-    overlayWriter: [
-      '- "Verify Build Compiles" / "0 compilation errors": ejecútalo con /aldc-verify:al-verify --l1 (o delega en el agente aldc-verify:al-build-validator) y cita su línea de resultado. Nunca lo declares sin ese resultado.',
-      '- TDD RED: "el test compila y describe el comportamiento" (compílalo con /aldc-verify:al-verify --l1). Ejecutar tests necesita BC v28+: si no hay sandbox, dilo como not-run.',
-      '- Si las herramientas mcp__al__al_compile / al_build no están disponibles, usa aldc-verify en su lugar.',
-      '- Analizadores (L2): /aldc-verify:al-verify sin --l1. Arregla solo los warnings de líneas que hayas cambiado.',
-    ],
-    overlayConductor: [
-      '- Tras cada fase de implementación, lanza el agente aldc-verify:al-build-validator y pega su resultado en el phase-complete. Pásale .claude/.aldc-verify/last-report.json al revisor.',
-      '- Para entregar, usa /aldc-verify:al-go: verifica, revisa, hace commit, push y abre la PR en borrador sin esperar a nadie.',
-    ],
-    overlayPlanner: ['- En los planes, el criterio de "compila" se comprueba con /aldc-verify:al-verify; inclúyelo como paso de verificación de cada fase.'],
-
     tcTail: (bc, names) => `BC ${bc}, proyectos: ${names}. Compila con /aldc-verify:al-verify; el Stop hook compila lo que cambies.`,
-    tcAldc: 'Con ALDC (al-conductor): tras cada fase de implementación lanza aldc-verify:al-build-validator y cita su resultado; para entregar, /aldc-verify:al-go.',
     tcPinnedFrom: 'fijada en .claude/aldc-verify.json',
     tcDefaultFrom: 'por defecto del plugin; fíjala en .claude/aldc-verify.json',
     tcReady: (what) => `aldc-verify: compilador AL listo (${what}).`,

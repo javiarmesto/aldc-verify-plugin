@@ -2,6 +2,16 @@
 
 All notable changes to aldc-verify. Versions follow the `version` in `.claude-plugin/plugin.json`.
 
+## 0.4.2 - 2026-12-01
+
+One source of instructions: ALDC states its own flow, and aldc-verify stays a generic tool.
+
+- **Removed: the SubagentStart overlay (`scripts/aldc-overlay.js`).** It added a few lines to every `aldc:*` subagent. ALDC 6.0 already tells its implementer to compile with `/aldc-verify:al-verify --l1` and its Conductor to launch `aldc-verify:al-build-validator`, so the overlay repeated those instructions. Part of it was also out of date: it still named phase-complete reports, al-planning and the 5.4 aliases that ALDC 6.0 removed.
+- **Removed: the "With ALDC (al-conductor)" sentence** that SessionStart added when ALDC was installed, for the same reason.
+- **`/al-go` reuses a certified review.** Step 4 reuses the newest `.claude/audits/bcquality-certified-*.verdict.json` instead of reviewing again when it says `certified`, is newer than every changed `.al` file and covers them all in `source_paths`. A certified review costs about 3.4 USD per run (19 BCQuality leaves); running it twice on the same code adds nothing.
+- **Hooks:** five hook points now (SessionStart, UserPromptSubmit, PreToolUse, SubagentStop, Stop).
+- **Tests:** the overlay tests are removed; SessionStart has a test that it does not repeat the ALDC flow when ALDC is installed.
+
 ## 0.4.1 - 2026-11-26
 
 - **SubagentStop compiles the subagent's own git worktree.** A subagent launched with `isolation: worktree` stops in a linked worktree of the project. The gate used to compile `CLAUDE_PROJECT_DIR`, the main checkout, where nothing had changed, so the worktree's code was never compiled. When the subagent's `cwd` is in another worktree of the same repository, the gate now compiles that worktree.

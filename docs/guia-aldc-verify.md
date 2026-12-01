@@ -12,17 +12,16 @@
 
 El plugin compila tus proyectos AL con el compilador real, pasa los analizadores y no deja a Claude cerrar un turno con errores que él mismo ha introducido. Desde la 0.3.0, los agentes también entregan solos: hacen commit, push y abren una PR en borrador, con un guard que les impide mergear o tocar la rama principal.
 
-`L1 compilar · L2 analizadores` · `guard · overlay ALDC` · `probado en BC 27 y BC 28` · `Windows · nube · GitHub Actions`
+`L1 compilar · L2 analizadores` · `guard · integración con ALDC` · `probado en BC 27 y BC 28` · `Windows · nube · GitHub Actions`
 
 ### Arquitectura: qué pasa en un turno
 
-Hay seis puntos de hook y un solo compilador. La clave es la **huella**: un hash del contenido de los `.al`, los `app.json` y la lista de símbolos. Se toma al empezar el turno y se compara al terminar. Si Claude no ha tocado AL, no se compila nada. Mientras Claude trabaja, el guard revisa cada comando de `git` y `gh`, y el overlay explica a cada subagente de ALDC cómo verificar.
+Hay cinco puntos de hook y un solo compilador. La clave es la **huella**: un hash del contenido de los `.al`, los `app.json` y la lista de símbolos. Se toma al empezar el turno y se compara al terminar. Si Claude no ha tocado AL, no se compila nada. Mientras Claude trabaja, el guard revisa cada comando de `git` y `gh`.
 
 ```mermaid
 flowchart LR
   SS["SessionStart<br/>detecta alc (Windows)<br/>instala al (nube)"] --> UPS["UserPromptSubmit<br/>guarda la huella"]
   UPS -- tu mensaje --> ED["Claude edita AL<br/>o un subagente"]
-  SA["SubagentStart · overlay<br/>a cada aldc:*: cómo verificar"] --> ED
   ED -- "git / gh" --> GU["PreToolUse · guard<br/>Bash y PowerShell<br/>bloquea merge y push -f"]
   ED -- quiere terminar --> G{"Stop / SubagentStop<br/>¿cambió la huella?"}
   G -- "no: sale en 0,2 s" --> FIN["Termina"]
@@ -35,7 +34,7 @@ flowchart LR
 
 A demanda: `/al-verify` · `al-build-validator` · `/al-go` · `/al-learn` · `/init`. Usan el mismo compilador y el mismo lock; un verde de `/al-verify` evita que el gate recompile. `/al-go` lo lanza Claude: rama `claude/`, push y PR en borrador; nunca mergea.
 
-El gate solo compila si la huella cambió en el turno. Con errores devuelve a Claude a corregir, como mucho 3 veces. Si tras un bloqueo Claude no cambia nada, deja parar enseguida. Si se arregla después de bloquear, le dice a Claude una vez que ya está en verde, para que su respuesta final lo cite. SubagentStop hace lo mismo para los subagentes que escriben código (implement, developer, builder), cada uno con su contador. SubagentStart solo actúa en subagentes `aldc:*`, y el guard solo en repos AL.
+El gate solo compila si la huella cambió en el turno. Con errores devuelve a Claude a corregir, como mucho 3 veces. Si tras un bloqueo Claude no cambia nada, deja parar enseguida. Si se arregla después de bloquear, le dice a Claude una vez que ya está en verde, para que su respuesta final lo cite. SubagentStop hace lo mismo para los subagentes que escriben código (implement, developer, builder), cada uno con su contador. El guard solo actúa en repos AL.
 
 ### Anatomía: qué pieza hace qué, y dónde vive
 
@@ -45,11 +44,10 @@ Hay dos lados: el plugin, instalado una vez en tu máquina, y la capa fina que `
 
 *Automático (hooks)*
 
-- `hooks/hooks.json`: registra seis puntos: SessionStart, UserPromptSubmit, PreToolUse, SubagentStart, SubagentStop y Stop.
-- `ensure-al-toolchain.js` (SessionStart): busca `alc` o instala dotnet8 + `al` en la versión fijada. Le recuerda a Claude el flujo con ALDC.
+- `hooks/hooks.json`: registra cinco puntos: SessionStart, UserPromptSubmit, PreToolUse, SubagentStop y Stop.
+- `ensure-al-toolchain.js` (SessionStart): busca `alc` o instala dotnet8 + `al` en la versión fijada. No menciona ALDC: ALDC enuncia su propio flujo.
 - `al-verify-baseline.js` (UserPromptSubmit): huella del árbol al empezar cada turno. No imprime nada.
 - `guard.js` (PreToolUse): para Bash y PowerShell. En repos AL deniega merge, push forzado o a la rama principal, `git add` masivo, `commit -a` y rutas protegidas.
-- `aldc-overlay.js` (SubagentStart): a cada subagente `aldc:*` le añade cómo verificar con aldc-verify, según su rol. No toca el plugin `aldc`.
 - `al-verify-gate.js` (Stop · SubagentStop): el gate: compara, compila, bloquea o suelta. Lleva el historial en `state.json`.
 
 *A demanda*
@@ -120,14 +118,11 @@ El guard sustituye la supervisión humana en lo que no tiene vuelta atrás. Solo
 
 Desde el 20 de octubre de 2026, el plugin oficial de ALDC para Claude Code es la 5.1.1 (`aldc@aldc-marketplace`). Recomienda aldc-verify y avisa al empezar la sesión si no está instalado. Los hooks de los dos plugins son independientes: ninguno pisa al otro. La 5.1.1 está publicada ([PR #130](https://github.com/javiarmesto/ALDC-AL-Development-Collection/pull/130)). El manual de ALDC está en [esta página](https://claude.ai/artifact/Umr3Mp5Bwi1EocmghH3Dv8).
 
-Lo que une a los dos es el overlay. Cuando arranca un subagente `aldc:*` en un repo AL, aldc-verify le añade unas líneas de contexto según su rol:
+Hay una sola fuente de instrucciones: ALDC enuncia su propio flujo, y aldc-verify no lo repite.
 
-| Rol | Subagentes | Qué recibe |
-|---|---|---|
-| Escriben código | implement, developer, agent-builder | «Compila» se comprueba con `/aldc-verify:al-verify --l1` (o con `al-build-validator`) y se cita el resultado. En TDD, RED es «el test compila y describe el comportamiento». Ejecutar tests necesita un sandbox BC v28+; si no hay, es not-run. |
-| Revisan | review, dredd, triage | Citan los errores y warnings reales de `.claude/.aldc-verify/last-report.json` junto a BCQuality. Si falta o es antiguo, escriben «build: not-run». Siguen sin ejecutar nada. |
-| Conductor | conductor | Valida cada fase con `al-build-validator` y pega el resultado en el phase-complete. Entrega con `/aldc-verify:al-go`. |
-| Planifican | planning, architect, spec, presales | Incluyen la comprobación de «compila» con `/aldc-verify:al-verify` en cada fase del plan. |
+- **Los contratos de ALDC llaman a aldc-verify.** El implementer compila con `/aldc-verify:al-verify --l1`, el Conductor lanza `aldc-verify:al-build-validator` y el hook de evidencia de Stop de ALDC lee el resultado.
+- **aldc-verify sigue siendo genérico.** No da instrucciones a los agentes de ALDC ni inyecta nada en los subagentes `aldc:*`. SessionStart da la misma línea con ALDC o sin él.
+- **`/al-go` reutiliza la revisión certificada de ALDC.** Cuando el `.claude/audits/bcquality-certified-*.verdict.json` más reciente dice `certified`, es más nuevo que todos los `.al` cambiados y sus `source_paths` los incluyen, `/al-go` no vuelve a revisar. Escribe "review: certified (reused <fichero>)".
 
 ### Cómo leerlo: los mensajes que verás
 
@@ -187,7 +182,7 @@ En Windows, el 15 de octubre de 2026. Las pruebas de la 0.2.x (gate, lock, nube,
 |---|---|
 | Guard, 21 comandos de ejemplo | 21/21 bien clasificados. |
 | `claude -p` que pide `git add -A` y `commit -am` | Denegado. Con Bash y con PowerShell, con el motivo. Claude no lo esquiva y propone `git add <ruta>`. |
-| Overlay en `aldc:al-review-subagent` | Recibido. El subagente recibe las instrucciones de evidencia de build. |
+| Overlay en `aldc:al-review-subagent` (quitado en la 0.4.2) | Recibido en aquella prueba. El subagente recibió las instrucciones de evidencia de build. |
 | `/al-go` autónomo contra un remoto local | Sin PR. Crea `claude/owner-header`, verifica en verde, hace un commit y el push. No sube versión porque no hay regla. La PR no se abre porque el remoto no es GitHub; deja el texto preparado. |
 
 > **Sin probar todavía:** la apertura real de la PR desde `/al-go` contra GitHub; el aviso de «ya compila en verde» tras un bloqueo, que solo se ha probado simulado; y la CI `al-compile.yml`, que no se ha ejecutado en GitHub Actions.
@@ -204,17 +199,16 @@ En Windows, el 15 de octubre de 2026. Las pruebas de la 0.2.x (gate, lock, nube,
 
 The plugin compiles your AL projects with the real compiler, runs the analyzers and does not let Claude end a turn with errors it introduced itself. Since 0.3.0, agents also deliver on their own: they commit, push and open a draft PR, with a guard that stops them from merging or touching the main branch.
 
-`L1 compile · L2 analyzers` · `guard · ALDC overlay` · `tested on BC 27 and BC 28` · `Windows · cloud · GitHub Actions`
+`L1 compile · L2 analyzers` · `guard · ALDC integration` · `tested on BC 27 and BC 28` · `Windows · cloud · GitHub Actions`
 
 ### Architecture: what happens in a turn
 
-There are six hook points and a single compiler. The key is the **fingerprint**: a hash of the content of the `.al` files, the `app.json` files and the symbol list. It is taken when the turn starts and compared when it ends. If Claude did not touch AL, nothing is compiled. While Claude works, the guard checks every `git` and `gh` command, and the overlay tells each ALDC subagent how to verify.
+There are five hook points and a single compiler. The key is the **fingerprint**: a hash of the content of the `.al` files, the `app.json` files and the symbol list. It is taken when the turn starts and compared when it ends. If Claude did not touch AL, nothing is compiled. While Claude works, the guard checks every `git` and `gh` command.
 
 ```mermaid
 flowchart LR
   SS["SessionStart<br/>finds alc (Windows)<br/>installs al (cloud)"] --> UPS["UserPromptSubmit<br/>stores the fingerprint"]
   UPS -- your message --> ED["Claude edits AL<br/>or a subagent"]
-  SA["SubagentStart · overlay<br/>for each aldc:*: how to verify"] --> ED
   ED -- "git / gh" --> GU["PreToolUse · guard<br/>Bash and PowerShell<br/>denies merge, push -f"]
   ED -- wants to stop --> G{"Stop / SubagentStop<br/>fingerprint changed?"}
   G -- "no: exits in 0.2 s" --> FIN["Finishes"]
@@ -227,7 +221,7 @@ flowchart LR
 
 On demand: `/al-verify` · `al-build-validator` · `/al-go` · `/al-learn` · `/init`. They use the same compiler and the same lock; a green `/al-verify` spares the gate a recompile. Claude can run `/al-go`: `claude/` branch, push, draft PR; it never merges.
 
-The gate only compiles if the fingerprint changed during the turn. With errors it sends Claude back to fix them, at most 3 times. If Claude changes nothing after a block, it lets it stop at once. If the build is fixed after a block, it tells Claude once that it is green, so its final answer can cite it. SubagentStop does the same for subagents that write code (implement, developer, builder), each with its own counter. SubagentStart only acts on `aldc:*` subagents, and the guard only in AL repos.
+The gate only compiles if the fingerprint changed during the turn. With errors it sends Claude back to fix them, at most 3 times. If Claude changes nothing after a block, it lets it stop at once. If the build is fixed after a block, it tells Claude once that it is green, so its final answer can cite it. SubagentStop does the same for subagents that write code (implement, developer, builder), each with its own counter. The guard only acts in AL repos.
 
 ### Anatomy: which part does what, and where it lives
 
@@ -237,11 +231,10 @@ There are two sides: the plugin, installed once on your machine, and the thin la
 
 *Automatic (hooks)*
 
-- `hooks/hooks.json`: registers six points: SessionStart, UserPromptSubmit, PreToolUse, SubagentStart, SubagentStop and Stop.
-- `ensure-al-toolchain.js` (SessionStart): finds `alc` or installs dotnet8 + `al` at the pinned version. Reminds Claude of the ALDC flow.
+- `hooks/hooks.json`: registers five points: SessionStart, UserPromptSubmit, PreToolUse, SubagentStop and Stop.
+- `ensure-al-toolchain.js` (SessionStart): finds `alc` or installs dotnet8 + `al` at the pinned version. It does not mention ALDC: ALDC states its own flow.
 - `al-verify-baseline.js` (UserPromptSubmit): tree fingerprint at the start of each turn. Prints nothing.
 - `guard.js` (PreToolUse): for Bash and PowerShell. In AL repos it denies merges, forced pushes or pushes to the main branch, mass `git add`, `commit -a` and protected paths.
-- `aldc-overlay.js` (SubagentStart): adds to each `aldc:*` subagent how to verify with aldc-verify, by role. It does not touch the `aldc` plugin.
 - `al-verify-gate.js` (Stop · SubagentStop): the gate: compares, compiles, blocks or releases. Keeps the history in `state.json`.
 
 *On demand*
@@ -312,14 +305,11 @@ The guard replaces human supervision for things that cannot be undone. It only a
 
 Since 20 October 2026, the official ALDC plugin for Claude Code is 5.1.1 (`aldc@aldc-marketplace`). It recommends aldc-verify and warns at session start if it is not installed. The two plugins' hooks are separate: neither overrides the other. 5.1.1 is released ([PR #130](https://github.com/javiarmesto/ALDC-AL-Development-Collection/pull/130)). The ALDC manual is on [this page](https://claude.ai/artifact/Umr3Mp5Bwi1EocmghH3Dv8).
 
-What joins the two is the overlay. When an `aldc:*` subagent starts in an AL repo, aldc-verify adds a few lines of context by role:
+There is one source of instructions: ALDC states its own flow, and aldc-verify does not repeat it.
 
-| Role | Subagents | What it gets |
-|---|---|---|
-| Write code | implement, developer, agent-builder | "Compiles" is checked with `/aldc-verify:al-verify --l1` (or with `al-build-validator`) and the result is cited. In TDD, RED means "the test compiles and describes the behaviour". Running tests needs a BC v28+ sandbox; without one it is not-run. |
-| Review | review, dredd, triage | They cite the real errors and warnings from `.claude/.aldc-verify/last-report.json` next to BCQuality. If it is missing or old, they write "build: not-run". They still run nothing. |
-| Conductor | conductor | Validates each phase with `al-build-validator` and pastes the result into the phase-complete. Delivers with `/aldc-verify:al-go`. |
-| Plan | planning, architect, spec, presales | They include the "compiles" check with `/aldc-verify:al-verify` in each phase of the plan. |
+- **ALDC's contracts call aldc-verify.** The implementer compiles with `/aldc-verify:al-verify --l1`, the Conductor launches `aldc-verify:al-build-validator`, and ALDC's Stop evidence hook reads the result.
+- **aldc-verify stays generic.** It does not instruct ALDC agents or inject anything into `aldc:*` subagents. SessionStart gives the same line with or without ALDC.
+- **`/al-go` reuses ALDC's certified review.** When the newest `.claude/audits/bcquality-certified-*.verdict.json` says `certified`, is newer than every changed `.al` file and its `source_paths` include them, `/al-go` does not review again. It writes "review: certified (reused <file>)".
 
 ### How to read it: the messages you will see
 
@@ -379,7 +369,7 @@ On Windows, 15 October 2026. The 0.2.x tests (gate, lock, cloud, second repo) ar
 |---|---|
 | Guard, 21 sample commands | 21/21 correctly classified. |
 | `claude -p` asking for `git add -A` and `commit -am` | Denied. With Bash and with PowerShell, with the reason. Claude does not work around it and proposes `git add <path>`. |
-| Overlay on `aldc:al-review-subagent` | Received. The subagent gets the build-evidence instructions. |
+| Overlay on `aldc:al-review-subagent` (removed in 0.4.2) | Received in that test. The subagent got the build-evidence instructions. |
 | Autonomous `/al-go` against a local remote | No PR. Creates `claude/owner-header`, verifies green, makes a commit and pushes. It does not bump the version because there is no rule. The PR is not opened because the remote is not GitHub; it leaves the text ready. |
 
 > **Not tested yet:** actually opening the PR from `/al-go` against GitHub; the "now green" notice after a block, which has only been tested simulated; and the `al-compile.yml` CI, which has not run on GitHub Actions.
