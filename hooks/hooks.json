@@ -39,19 +39,6 @@
         ]
       }
     ],
-    "SubagentStart": [
-      {
-        "matcher": "^aldc:.*",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node",
-            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/aldc-overlay.js"],
-            "timeout": 10
-          }
-        ]
-      }
-    ],
     "SubagentStop": [
       {
         "matcher": ".*(implement|developer|builder).*",

@@ -4,7 +4,6 @@
 // - Warm path: compiler already resolvable (and at the pinned version) -> one context line, < 1 s.
 // - Windows/macOS: detect only (VS Code AL extension or dotnet tool); never installs.
 // - Linux (cloud): install dotnet8 with apt and the pinned `al` dotnet tool.
-// The ALDC conductor flow is only mentioned when ALDC is installed (optional integration).
 
 const fs = require('fs');
 const os = require('os');
@@ -63,19 +62,6 @@ function installLinux(version) {
   return { ok: true, steps };
 }
 
-// ALDC is optional: present when an aldc@<marketplace> plugin is installed for this user
-// (~/.claude/plugins/installed_plugins.json, or under CLAUDE_CONFIG_DIR), or the project has aldc.yaml.
-function aldcPresent(root) {
-  if (fs.existsSync(path.join(root, 'aldc.yaml'))) return true;
-  const configDir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
-  try {
-    const raw = fs.readFileSync(path.join(configDir, 'plugins', 'installed_plugins.json'), 'utf8').replace(/^﻿/, '');
-    const data = JSON.parse(raw) || {};
-    const plugins = data.plugins && typeof data.plugins === 'object' ? data.plugins : data;
-    return Object.keys(plugins).some((k) => /^aldc@/i.test(k));
-  } catch { return false; }
-}
-
 function main() {
   const root = process.env.CLAUDE_PROJECT_DIR || process.cwd();
   const projects = env.findProjects(root);
@@ -84,7 +70,7 @@ function main() {
   const cfg = env.loadConfig(root);
   const bcMajor = env.targetBcMajor(cfg, projects);
   const names = projects.map((p) => p.rel).join(', ');
-  const tail = t('tcTail', bcMajor, names) + (aldcPresent(root) ? ` ${t('tcAldc')}` : '');
+  const tail = t('tcTail', bcMajor, names);
 
   if (process.platform === 'linux') {
     const version = cfg.compiler.alTool || env.DEFAULT_AL_TOOL;
@@ -111,7 +97,6 @@ function main() {
   out(`${t('tcReady', `alc ${c.version}${c.pinned ? t('tcPinned') : t('tcUnpinned')}`)} ${tail}`);
 }
 
-module.exports = { aldcPresent };
 if (require.main === module) {
   try { main(); } catch (err) { out(t('tcInternal', err && err.message)); }
   process.exitCode = 0;

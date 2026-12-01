@@ -33,7 +33,14 @@ If `.al` files changed in a non-test project and the repo rules require a versio
 
 ## 4. Review (skip with `--no-review`)
 
-If a BCQuality review skill is available (`bcquality:al-code-review`, or `aldc:review`), run it on the changed AL files.
+**Reuse a certified review first.** Look for the newest `.claude/audits/bcquality-certified-*.verdict.json` (ALDC's certified review writes it at the end of a run). Reuse it, and do not review again, when all of these hold:
+- its `verdict` is `certified`;
+- the file is newer than every changed `.al` file (`git log -1 --format=%ct -- <file>` and the file's modification time);
+- its `source_paths` include every changed `.al` file.
+
+Then write "review: certified (reused <verdict file>)" and cite its finding counts. A second review of the same code costs the same and finds the same.
+
+Otherwise, if a BCQuality review skill is available (`bcquality:al-code-review`, or `aldc:review`), run it on the changed AL files.
 
 - **Blocking findings in your own changes:** fix them, then go back to step 2 (once).
 - **Findings in pre-existing code:** list them in the PR. Do not fix them.

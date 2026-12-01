@@ -25,7 +25,6 @@ function sessionStart(repo, home, extra = {}) {
   return JSON.parse(r.stdout);
 }
 
-const ALDC = /With ALDC \(al-conductor\)/;
 
 test('SessionStart does not mention ALDC when it is not installed', () => {
   const out = sessionStart(makeAlRepo(), fakeHome());
@@ -33,36 +32,21 @@ test('SessionStart does not mention ALDC when it is not installed', () => {
   assert.equal(out.hookSpecificOutput.hookEventName, 'SessionStart');
   assert.match(ctx, /^aldc-verify: AL compiler ready/);
   assert.match(ctx, /Compile with \/aldc-verify:al-verify/);
-  assert.doesNotMatch(ctx, ALDC);
   assert.doesNotMatch(ctx, /ALDC/);
 });
 
-test('SessionStart ignores other plugins with similar names', () => {
-  const home = fakeHome({ 'aldc-verify@aldc-verify-dev': [{}], 'bcquality@bcquality': [{}], 'myaldc@x': [{}] });
-  assert.doesNotMatch(sessionStart(makeAlRepo(), home).hookSpecificOutput.additionalContext, ALDC);
-});
-
-test('SessionStart mentions the ALDC flow when an aldc@ plugin is installed', () => {
-  const home = fakeHome({ 'aldc@aldc-marketplace': [{ version: '5.1.1' }] });
-  assert.match(sessionStart(makeAlRepo(), home).hookSpecificOutput.additionalContext, ALDC);
-});
-
-test('SessionStart honours CLAUDE_CONFIG_DIR for the plugin registry', () => {
-  const config = path.join(fakeHome({ 'aldc@aldc-marketplace': [{}] }), '.claude');
-  assert.match(sessionStart(makeAlRepo(), fakeHome(), { CLAUDE_CONFIG_DIR: config }).hookSpecificOutput.additionalContext, ALDC);
-});
-
-test('SessionStart mentions the ALDC flow when the project has aldc.yaml', () => {
+test('SessionStart does not repeat the ALDC flow, even with ALDC installed (0.4.2)', () => {
   const repo = makeAlRepo();
   fs.writeFileSync(path.join(repo, 'aldc.yaml'), 'version: 1\n');
-  assert.match(sessionStart(repo, fakeHome()).hookSpecificOutput.additionalContext, ALDC);
+  const ctx = sessionStart(repo, fakeHome({ 'aldc@aldc-marketplace': [{ version: '6.0.2' }] })).hookSpecificOutput.additionalContext;
+  assert.match(ctx, /Compile with \/aldc-verify:al-verify/);
+  assert.doesNotMatch(ctx, /ALDC/);
 });
 
 test('SessionStart speaks Spanish with "language": "es"', () => {
   const home = fakeHome({ 'aldc@aldc-marketplace': [{}] });
   const ctx = sessionStart(makeAlRepo({ config: { language: 'es' } }), home).hookSpecificOutput.additionalContext;
   assert.match(ctx, /^aldc-verify: compilador AL listo/);
-  assert.match(ctx, /Con ALDC \(al-conductor\)/);
 });
 
 // On Linux a missing compiler triggers the dotnet install, which a unit test must not do.

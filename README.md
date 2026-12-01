@@ -41,14 +41,13 @@ claude plugin update aldc-verify@aldc-verify-dev
 
 ### What happens in a session
 
-The plugin registers six hooks. They only act in repos with at least one `app.json`. The key idea is the **fingerprint**: a hash of the `.al` files, the `app.json` files, the resources and the symbol list, taken when the turn starts and compared when it ends. If Claude did not touch AL, nothing is compiled.
+The plugin registers five hooks. They only act in repos with at least one `app.json`. The key idea is the **fingerprint**: a hash of the `.al` files, the `app.json` files, the resources and the symbol list, taken when the turn starts and compared when it ends. If Claude did not touch AL, nothing is compiled.
 
 | Hook | Script | What it does |
 |---|---|---|
-| SessionStart | `ensure-al-toolchain.js` | Finds the compiler (Windows/macOS: detect only; Linux: installs dotnet 8 and the pinned `al` tool). Gives Claude one line of context: compiler, BC version, projects. Mentions the ALDC flow only when ALDC is present. |
+| SessionStart | `ensure-al-toolchain.js` | Finds the compiler (Windows/macOS: detect only; Linux: installs dotnet 8 and the pinned `al` tool). Gives Claude one line of context: compiler, BC version, projects. |
 | UserPromptSubmit | `al-verify-baseline.js` | Stores the fingerprint at the start of each turn. Prints nothing. |
 | PreToolUse (Bash, PowerShell) | `guard.js` | Denies `git`/`gh` commands that cannot be undone (see [Guard](#guard)). |
-| SubagentStart (`aldc:*`) | `aldc-overlay.js` | Tells each ALDC subagent how to verify with aldc-verify. Never fires without ALDC. |
 | SubagentStop (implement, developer, builder) | `al-verify-gate.js` | Same gate as Stop, for code-writing subagents, each with its own attempt counter. |
 | Stop | `al-verify-gate.js` | The gate (below). |
 
@@ -72,7 +71,7 @@ The plugin registers six hooks. They only act in repos with at least one `app.js
 |---|---|---|---|
 | `/aldc-verify:al-verify [--l1] [--project <name>]` | You or Claude | L1 compile + L2 analyzers (CodeCop, UICop, PerTenantExtensionCop by default), a short summary grouped by code, full detail in `.claude/.aldc-verify/last-report.json`. Exit `0` no errors, `1` errors, `3` not-run. When you run it, it only reports; when Claude runs it during a task, Claude fixes errors in code it changed. | none |
 | Agent `aldc-verify:al-build-validator` | Claude (or ALDC) | Subagent that compiles and returns the errors grouped by root cause, with a proposed fix. Read-only: compiler output never reaches the main context. | none |
-| `/aldc-verify:al-go [slug] [--no-review]` | Claude or you | Verify → BCQuality review if installed → version bump if the repo rules ask for it → commit file by file → push a `claude/…` branch → draft PR. It does not stop to ask. It **never merges** and never marks the PR ready: a person reviews it. | commit · push · PR |
+| `/aldc-verify:al-go [slug] [--no-review]` | Claude or you | Verify → BCQuality review if installed (it reuses ALDC's certified review instead when that review is `certified`, newer than the changed `.al` files and covers them; it then writes "review: certified (reused <file>)") → version bump if the repo rules ask for it → commit file by file → push a `claude/…` branch → draft PR. It does not stop to ask. It **never merges** and never marks the PR ready: a person reviews it. | commit · push · PR |
 | `/aldc-verify:al-learn [lesson]` | You or Claude | After a correction, proposes **one** line for the repo's `CLAUDE.md` and writes it only if you say yes. | edits CLAUDE.md on yes |
 | `/aldc-verify:init` | Only you | Applies the layer to a repo without overwriting anything: `.claude/aldc-verify.json`, `.claude/settings.json` (adds missing keys only), `CLAUDE.md`, the `.gitignore` line and the CI workflow. Dry run first. | creates files |
 
@@ -133,17 +132,11 @@ Without any pin, the plugin uses the highest AL extension installed and says so 
 
 ### Optional integration with ALDC
 
-[ALDC (AL Development Collection)](https://github.com/javiarmesto/ALDC-AL-Development-Collection) is a separate plugin with agents for planning, implementing and reviewing AL. aldc-verify does not need it. When both are installed, their hooks stay independent and aldc-verify adds two things:
+[ALDC (AL Development Collection)](https://github.com/javiarmesto/ALDC-AL-Development-Collection) is a separate plugin with agents for planning, implementing and reviewing AL. aldc-verify does not need it. When both are installed, their hooks stay independent and there is one source of instructions: ALDC states its own flow.
 
-- **SessionStart** reminds Claude of the ALDC conductor flow (validate each phase with `al-build-validator`, deliver with `/al-go`). This line only appears when an `aldc@…` plugin is installed or the project has `aldc.yaml`.
-- **SubagentStart overlay**: when an `aldc:*` subagent starts in an AL repo, it gets a few lines by role, without changing the ALDC plugin:
-
-| Role | Subagents | What it gets |
-|---|---|---|
-| Write code | implement, developer, agent-builder | "Compiles" is checked with `/aldc-verify:al-verify --l1` (or `al-build-validator`) and the result is cited. In TDD, RED means "the test compiles and describes the behaviour". Running tests needs a BC v28+ sandbox; without one it is not-run. |
-| Review | review, dredd, triage | Cite real errors and warnings from `last-report.json` next to BCQuality, or write "build: not-run". Still read-only. |
-| Conductor | conductor | Validates each phase with `al-build-validator` and delivers with `/aldc-verify:al-go`. |
-| Plan | planning, architect, spec, presales | Include the "compiles" check in each phase of the plan. |
+- **ALDC calls aldc-verify from its own contracts.** The implementer compiles with `/aldc-verify:al-verify --l1`, the Conductor launches `aldc-verify:al-build-validator`, and ALDC's Stop evidence hook reads the result.
+- **aldc-verify stays generic.** It does not inject anything into `aldc:*` subagents and does not instruct ALDC agents. SessionStart gives the same line with or without ALDC.
+- **`/al-go` reuses ALDC's certified review.** When the newest `.claude/audits/bcquality-certified-*.verdict.json` says `certified`, is newer than every changed `.al` file and its `source_paths` include them, step 4 does not review again. It writes "review: certified (reused <file>)".
 
 ### Troubleshooting
 
@@ -160,7 +153,7 @@ The state folder `.claude/.aldc-verify/` writes its own `.gitignore` with `*`, s
 
 ### Tests
 
-The plugin has its own automated tests in `tests/`, written with `node:test` and no dependencies. They need neither an AL compiler nor symbols: they cover the guard classification, the overlay per role (and its silence outside AL repos), the language selection, the SessionStart ALDC mention with and without ALDC, and the Stop gate's fast paths.
+The plugin has its own automated tests in `tests/`, written with `node:test` and no dependencies. They need neither an AL compiler nor symbols: they cover the guard classification, the language selection, SessionStart (silent outside AL repos, and no ALDC flow line with or without ALDC), and the Stop gate's fast paths.
 
 ```bash
 node --test tests/
@@ -217,14 +210,13 @@ claude plugin update aldc-verify@aldc-verify-dev
 
 ### Qué pasa en una sesión
 
-El plugin registra seis hooks. Solo actúan en repos con al menos un `app.json`. La idea clave es la **huella**: un hash de los `.al`, los `app.json`, los recursos y la lista de símbolos, que se toma al empezar el turno y se compara al terminar. Si Claude no ha tocado AL, no se compila nada.
+El plugin registra cinco hooks. Solo actúan en repos con al menos un `app.json`. La idea clave es la **huella**: un hash de los `.al`, los `app.json`, los recursos y la lista de símbolos, que se toma al empezar el turno y se compara al terminar. Si Claude no ha tocado AL, no se compila nada.
 
 | Hook | Script | Qué hace |
 |---|---|---|
-| SessionStart | `ensure-al-toolchain.js` | Busca el compilador (Windows/macOS: solo detecta; Linux: instala dotnet 8 y la herramienta `al` fijada). Le da a Claude una línea de contexto: compilador, versión de BC y proyectos. Solo menciona el flujo de ALDC cuando ALDC está presente. |
+| SessionStart | `ensure-al-toolchain.js` | Busca el compilador (Windows/macOS: solo detecta; Linux: instala dotnet 8 y la herramienta `al` fijada). Le da a Claude una línea de contexto: compilador, versión de BC y proyectos. |
 | UserPromptSubmit | `al-verify-baseline.js` | Guarda la huella al empezar cada turno. No imprime nada. |
 | PreToolUse (Bash, PowerShell) | `guard.js` | Deniega los comandos `git`/`gh` que no tienen vuelta atrás (ver [Guard](#guard-1)). |
-| SubagentStart (`aldc:*`) | `aldc-overlay.js` | Explica a cada subagente de ALDC cómo verificar con aldc-verify. Sin ALDC nunca se dispara. |
 | SubagentStop (implement, developer, builder) | `al-verify-gate.js` | El mismo gate que Stop, para los subagentes que escriben código, cada uno con su propio contador. |
 | Stop | `al-verify-gate.js` | El gate (abajo). |
 
@@ -248,7 +240,7 @@ El plugin registra seis hooks. Solo actúan en repos con al menos un `app.json`.
 |---|---|---|---|
 | `/aldc-verify:al-verify [--l1] [--project <nombre>]` | Tú o Claude | Compila (L1) y pasa los analizadores (L2; por defecto CodeCop, UICop y PerTenantExtensionCop), con un resumen corto agrupado por código y el detalle en `.claude/.aldc-verify/last-report.json`. Exit `0` sin errores, `1` errores, `3` not-run. Si lo lanzas tú, solo informa; si lo lanza Claude durante una tarea, corrige los errores del código que ha cambiado. | ninguno |
 | Agente `aldc-verify:al-build-validator` | Claude (o ALDC) | Subagente que compila y devuelve los errores agrupados por causa, con un arreglo propuesto. Solo lectura: la salida del compilador no llega al contexto principal. | ninguno |
-| `/aldc-verify:al-go [slug] [--no-review]` | Claude o tú | Verifica → revisión BCQuality si está instalada → sube la versión si las reglas del repo lo piden → commit fichero a fichero → push de una rama `claude/…` → PR en borrador. No para a preguntar. **Nunca mergea** ni marca la PR como lista: la revisa una persona. | commit · push · PR |
+| `/aldc-verify:al-go [slug] [--no-review]` | Claude o tú | Verifica → revisión BCQuality si está instalada (en su lugar reutiliza la revisión certificada de ALDC cuando esa revisión es `certified`, es más nueva que los `.al` cambiados y los cubre; entonces escribe "review: certified (reused <fichero>)") → sube la versión si las reglas del repo lo piden → commit fichero a fichero → push de una rama `claude/…` → PR en borrador. No para a preguntar. **Nunca mergea** ni marca la PR como lista: la revisa una persona. | commit · push · PR |
 | `/aldc-verify:al-learn [lección]` | Tú o Claude | Tras una corrección, propone **una** línea para el `CLAUDE.md` del repo y solo la escribe si dices que sí. | edita CLAUDE.md si dices sí |
 | `/aldc-verify:init` | Solo tú | Aplica la capa a un repo sin pisar nada: `.claude/aldc-verify.json`, `.claude/settings.json` (solo añade lo que falta), `CLAUDE.md`, la línea del `.gitignore` y la CI. Primero hace un dry-run. | crea ficheros |
 
@@ -309,17 +301,11 @@ Sin nada fijado, el plugin usa la extensión AL más alta instalada y lo indica 
 
 ### Integración opcional con ALDC
 
-[ALDC (AL Development Collection)](https://github.com/javiarmesto/ALDC-AL-Development-Collection) es un plugin aparte con agentes para planificar, implementar y revisar AL. aldc-verify no lo necesita. Con los dos instalados, sus hooks siguen siendo independientes y aldc-verify añade dos cosas:
+[ALDC (AL Development Collection)](https://github.com/javiarmesto/ALDC-AL-Development-Collection) es un plugin aparte con agentes para planificar, implementar y revisar AL. aldc-verify no lo necesita. Con los dos instalados, sus hooks siguen siendo independientes y hay una sola fuente de instrucciones: ALDC enuncia su propio flujo.
 
-- **SessionStart** le recuerda a Claude el flujo del conductor de ALDC (validar cada fase con `al-build-validator` y entregar con `/al-go`). Esta línea solo aparece si hay un plugin `aldc@…` instalado o el proyecto tiene `aldc.yaml`.
-- **Overlay en SubagentStart**: cuando arranca un subagente `aldc:*` en un repo AL, recibe unas líneas según su rol, sin tocar el plugin de ALDC:
-
-| Rol | Subagentes | Qué recibe |
-|---|---|---|
-| Escriben código | implement, developer, agent-builder | «Compila» se comprueba con `/aldc-verify:al-verify --l1` (o con `al-build-validator`) y se cita el resultado. En TDD, RED es «el test compila y describe el comportamiento». Ejecutar tests necesita un sandbox BC v28+; si no hay, es not-run. |
-| Revisan | review, dredd, triage | Citan los errores y warnings reales de `last-report.json` junto a BCQuality, o escriben «build: not-run». Siguen siendo de solo lectura. |
-| Conductor | conductor | Valida cada fase con `al-build-validator` y entrega con `/aldc-verify:al-go`. |
-| Planifican | planning, architect, spec, presales | Incluyen la comprobación de «compila» en cada fase del plan. |
+- **ALDC llama a aldc-verify desde sus propios contratos.** El implementer compila con `/aldc-verify:al-verify --l1`, el Conductor lanza `aldc-verify:al-build-validator` y el hook de evidencia de Stop de ALDC lee el resultado.
+- **aldc-verify sigue siendo genérico.** No inyecta nada en los subagentes `aldc:*` ni da instrucciones a los agentes de ALDC. SessionStart da la misma línea con ALDC o sin él.
+- **`/al-go` reutiliza la revisión certificada de ALDC.** Cuando el `.claude/audits/bcquality-certified-*.verdict.json` más reciente dice `certified`, es más nuevo que todos los `.al` cambiados y sus `source_paths` los incluyen, el paso 4 no vuelve a revisar. Escribe "review: certified (reused <fichero>)".
 
 ### Problemas frecuentes
 
@@ -336,7 +322,7 @@ La carpeta de estado `.claude/.aldc-verify/` crea su propio `.gitignore` con `*`
 
 ### Tests
 
-El plugin tiene sus propios tests automáticos en `tests/`, escritos con `node:test` y sin dependencias. No necesitan compilador AL ni símbolos: cubren la clasificación del guard, el overlay por rol (y su silencio fuera de repos AL), la elección de idioma, la mención de ALDC en SessionStart con y sin ALDC, y las salidas rápidas del Stop gate.
+El plugin tiene sus propios tests automáticos en `tests/`, escritos con `node:test` y sin dependencias. No necesitan compilador AL ni símbolos: cubren la clasificación del guard, la elección de idioma, SessionStart (en silencio fuera de repos AL, y sin línea del flujo de ALDC con ALDC o sin él) y las salidas rápidas del Stop gate.
 
 ```bash
 node --test tests/
