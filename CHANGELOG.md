@@ -2,7 +2,7 @@
 
 All notable changes to aldc-verify. Versions follow the `version` in `.claude-plugin/plugin.json`.
 
-## Unreleased
+## 0.4.3 - 2026-12-11
 
 The hooks also work when GitHub Copilot CLI loads the plugin. Checked with Copilot CLI 1.0.124 run offline against a stub model and a fake compiler; not run against GitHub's models nor with a real `alc` there. On Claude Code the gate answers as before.
 
