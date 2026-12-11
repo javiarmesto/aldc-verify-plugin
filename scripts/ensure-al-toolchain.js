@@ -17,6 +17,8 @@ const AL_TOOL_PACKAGE = 'Microsoft.Dynamics.BusinessCentral.Development.Tools';
 
 function out(context, userMessage) {
   const o = { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: context } };
+  // Copilot CLI reads a hook's context from the top level only.
+  if (process.env.COPILOT_CLI) o.additionalContext = context;
   if (userMessage) o.systemMessage = userMessage;
   process.stdout.write(JSON.stringify(o));
 }

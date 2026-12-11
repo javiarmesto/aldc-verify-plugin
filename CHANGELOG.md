@@ -2,6 +2,17 @@
 
 All notable changes to aldc-verify. Versions follow the `version` in `.claude-plugin/plugin.json`.
 
+## Unreleased
+
+The hooks also work when GitHub Copilot CLI loads the plugin. Checked with Copilot CLI 1.0.124 run offline against a stub model and a fake compiler; not run against GitHub's models nor with a real `alc` there. On Claude Code the gate answers as before.
+
+- **`hooks.json` uses one command string per hook.** Copilot CLI does not run a hook written as `command` + `args`, and says nothing: with 0.4.2 none of the five hooks ran there, so broken AL was never compiled. As one string (`node "${CLAUDE_PLUGIN_ROOT}/scripts/…"`) it runs them all, Stop and SubagentStop included.
+- **Under Copilot CLI the gate blocks with JSON.** That CLI shows a hook's exit 2 as a warning and lets the session end. With `COPILOT_CLI` set, a red compile now answers `{"decision":"block","reason":…}` and exits 0: the errors reach the model, it fixes them and the next stop compiles green. Claude Code still gets exit 2 with the errors on stderr.
+- **SessionStart** also gives its context line at the top level of its output under Copilot CLI, the only place that CLI reads it.
+- The guard needed no change: its denials are honoured there (`git add -A`, `git commit -a`, forced pushes, `gh pr merge`).
+- **Tests:** `tests/copilot.test.js`: the hook form, a red compile under each host (with a fake compiler; skipped on Windows) and the SessionStart context.
+- Not covered: a delegated agent's stop fires both Stop and SubagentStop there, so its tree is compiled twice when it is red.
+
 ## 0.4.2 - 2026-12-01
 
 One source of instructions: ALDC states its own flow, and aldc-verify stays a generic tool.
