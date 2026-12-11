@@ -37,7 +37,7 @@ function makeAlRepo(opts = {}) {
 // Environment for a spawned hook: isolated HOME, fixed language, no inherited Claude settings.
 function hookEnv(extra = {}) {
   const env = { ...process.env };
-  for (const k of ['CLAUDE_PROJECT_DIR', 'CLAUDE_CONFIG_DIR', 'CLAUDE_ENV_FILE', 'ALDC_VERIFY_ALC', 'ALDC_VERIFY_DEBUG', 'ALDC_VERIFY_LANG']) delete env[k];
+  for (const k of ['CLAUDE_PROJECT_DIR', 'CLAUDE_CONFIG_DIR', 'CLAUDE_ENV_FILE', 'ALDC_VERIFY_ALC', 'ALDC_VERIFY_DEBUG', 'ALDC_VERIFY_LANG', 'COPILOT_CLI']) delete env[k];
   env.ALDC_VERIFY_LANG = 'en';
   return { ...env, ...extra };
 }

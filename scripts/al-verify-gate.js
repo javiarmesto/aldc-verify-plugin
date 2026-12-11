@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 // Stop / SubagentStop gate: compile the repo's AL projects when they changed in this turn.
-// Errors -> exit 2 with the diagnostics on stderr, so Claude keeps fixing.
+// Errors -> exit 2 with the diagnostics on stderr, so Claude keeps fixing (under Copilot CLI, a JSON block).
 // After maxAttempts blocked stops in a row it lets Claude stop and tells the user why.
 
 const path = require('path');
@@ -172,7 +172,10 @@ function main() {
     return 0;
   }
   save({ attempts, lastBlockFp: fp, lastListed: listed.slice(0, 4000) }, {}, { status: 'blocked', attempt: attempts, errorCodes });
-  process.stderr.write(t('blocked', result.bcMajor, who, attempts, max, listed));
+  const reason = t('blocked', result.bcMajor, who, attempts, max, listed);
+  // Copilot CLI (1.0.124) shows a hook's exit 2 as a warning and lets the session end; it honours a JSON block.
+  if (process.env.COPILOT_CLI) { process.stdout.write(JSON.stringify({ decision: 'block', reason })); return 0; }
+  process.stderr.write(reason);
   return 2;
 }
 
