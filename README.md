@@ -143,8 +143,8 @@ Without any pin, the plugin uses the highest AL extension installed and says so 
 | Symptom | What to check |
 |---|---|
 | Something odd in the gate | Set `ALDC_VERIFY_DEBUG=1` before starting Claude Code (`export ALDC_VERIFY_DEBUG=1`, or `$env:ALDC_VERIFY_DEBUG=1` in PowerShell): the gate writes traces to stderr. |
-| How many times did it block? | `.claude/.aldc-verify/state.json` keeps a `history` of the last 20 events (`blocked`, `released`, `green`, `not-run`, with `attempt` and `errorCodes`). |
-| Full diagnostics | `.claude/.aldc-verify/last-report.json`, written by every `/al-verify`. |
+| How many times did it block? | `.claude/.aldc-verify/state.json` keeps a `history` of the last 20 events (`blocked`, `released`, `green`, `not-run`, with `attempt` and `errorCodes`). Since 0.4.4 each compile event also says where its diagnostics came from: `diagnostics: errorlog` (alc's JSON error log), `console` or `mixed`. |
+| Full diagnostics | `.claude/.aldc-verify/last-report.json`, written by every `/al-verify`. Each compile also leaves alc's own error log (JSON, with category and the real path) in `.claude/.aldc-verify/errorlogs/<project>.errorLog.json`; `last-report.json` names it per project, with `diagnostics` and `suppressed`. |
 | `not-run` | No compiler, the pinned version is not installed, or no symbols. The message says which. Nothing can be taken as compiled. |
 | "not pinned" | The repo has no compiler pin: run `/aldc-verify:init` or add `compiler` to `.claude/aldc-verify.json`. |
 | Plugin missing in a cloud session | Add the install lines to the environment's setup script (see [Install and update](#install-and-update)). |
@@ -312,8 +312,8 @@ Sin nada fijado, el plugin usa la extensión AL más alta instalada y lo indica 
 | Síntoma | Qué mirar |
 |---|---|
 | El gate hace algo raro | Define `ALDC_VERIFY_DEBUG=1` antes de abrir Claude Code (`export ALDC_VERIFY_DEBUG=1`, o `$env:ALDC_VERIFY_DEBUG=1` en PowerShell): el gate escribe trazas por stderr. |
-| ¿Cuántas veces ha bloqueado? | `.claude/.aldc-verify/state.json` guarda un `history` con los últimos 20 eventos (`blocked`, `released`, `green`, `not-run`, con `attempt` y `errorCodes`). |
-| Diagnósticos completos | `.claude/.aldc-verify/last-report.json`, que escribe cada `/al-verify`. |
+| ¿Cuántas veces ha bloqueado? | `.claude/.aldc-verify/state.json` guarda un `history` con los últimos 20 eventos (`blocked`, `released`, `green`, `not-run`, con `attempt` y `errorCodes`). Desde 0.4.4, cada evento de compilación dice además de dónde salieron sus diagnósticos: `diagnostics: errorlog` (el error log JSON de alc), `console` o `mixed`. |
+| Diagnósticos completos | `.claude/.aldc-verify/last-report.json`, que escribe cada `/al-verify`. Cada compilación deja además el error log propio de alc (JSON, con categoría y la ruta real) en `.claude/.aldc-verify/errorlogs/<proyecto>.errorLog.json`; `last-report.json` lo cita por proyecto, con `diagnostics` y `suppressed`. |
 | `not-run` | No hay compilador, la versión fijada no está instalada o faltan símbolos. El mensaje dice cuál. No hay nada que dar por compilado. |
 | «sin fijar» | El repo no tiene el compilador fijado: ejecuta `/aldc-verify:init` o añade `compiler` a `.claude/aldc-verify.json`. |
 | Falta el plugin en una sesión en la nube | Añade las líneas de instalación al setup script del entorno (ver [Instalar y actualizar](#instalar-y-actualizar)). |

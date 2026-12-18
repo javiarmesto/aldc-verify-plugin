@@ -2,6 +2,18 @@
 
 All notable changes to aldc-verify. Versions follow the `version` in `.claude-plugin/plugin.json`.
 
+## 0.4.4 - 2026-12-18
+
+Diagnostics come from the JSON error log `alc` writes, not from its console output.
+
+- **`alc` runs with `/errorlog:<file>`** on every compile (Stop gate, SubagentStop and `/al-verify`, L1 and L2). Errors and warnings are read from that file: rule, file, line and column, severity and category. The console regex is now the fallback, used when the log is missing or does not parse, or when the log lists no error and the console does.
+- **Paths keep their real characters.** The console reaches Node through the system code page. Checked on Windows with `alc` 18.1.43 under a user folder with `á`: a file named `Señal.Codeunit.al` came back as `Se\ufffdal.Codeunit.al` in 0.4.3, in the gate's message and in `last-report.json`. The error log gives `Señal.Codeunit.al`. The `á` in the user folder survived the console in that run.
+- **Says which source it used.** `last-report.json` has `diagnostics` (`errorlog`, `console` or `mixed`) for the run and, per project, `diagnostics`, `errorLog` and `suppressed`. The gate's and `/al-verify`'s `state.json` history events add `diagnostics`. No field was renamed, so ALDC's `evidence.js` reads both files as before. The text summary only names the source when it was not the error log.
+- **The log is kept.** Each project's error log is copied to `.claude/.aldc-verify/errorlogs/<project>.errorLog.json` (the run folder is deleted after the compile).
+- **Suppressed in source.** Issues with `#pragma warning disable` appear in the log with `isSuppressedInSource`; they are counted (`suppressed`), not listed, as on the console.
+- **Tests:** `tests/errorlog.test.js`, 9 tests: the parser (non-ASCII path, BOM, `file:` URI, an issue with no location, suppressed issues, missing or broken file) and `compileProject` with a fake `alc` run through Node, so it works on Windows too (log, no log, log without the console's error). Two end-to-end tests through `al-verify.js` and the gate need a script as compiler, so they skip on Windows, like the Copilot ones.
+- **Checked by hand on Windows with `alc` 18.1.43** on a copy of an App/Test pair: L1+L2 gives the same result as 0.4.3 (one AA0136), read from the log; a planted AL0118 blocks with the real file name and goes green once removed.
+
 ## 0.4.3 - 2026-12-11
 
 The hooks also work when GitHub Copilot CLI loads the plugin. Checked with Copilot CLI 1.0.124 run offline against a stub model and a fake compiler; not run against GitHub's models nor with a real `alc` there. On Claude Code the gate answers as before.
