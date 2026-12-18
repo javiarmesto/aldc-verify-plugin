@@ -234,25 +234,80 @@ function linkOrCopy(from, to) {
 
 const DIAG = /^(.*?)\((\d+),(\d+)\):\s*(error|warning|info)\s+(AL\w+|[A-Z]{2,}\d+):\s*(.*)$/i;
 
-function compileProject(compiler, project, opts) {
-  const outDir = opts.outDir;
-  fs.rmSync(outDir, { recursive: true, force: true });
-  fs.mkdirSync(outDir, { recursive: true });
-  const args = [...compiler.args, `/project:${project.dir}`, `/packagecachepath:${opts.cacheDir}`, `/outfolder:${outDir}`];
-  for (const a of opts.analyzers || []) args.push(`/analyzer:${a}`);
-  if (opts.ruleset) args.push(`/ruleset:${opts.ruleset}`);
-
-  const started = Date.now();
-  const r = spawnSync(compiler.cmd, args, { cwd: opts.cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: opts.timeoutMs || 240000, windowsHide: true });
-  const output = `${r.stdout || ''}\n${r.stderr || ''}`;
+// Diagnostics from alc's console output. The fallback when there is no usable /errorlog: the console
+// is decoded with the system code page, so a path with a non-ASCII user name can arrive garbled.
+function parseConsole(output) {
   const diagnostics = [];
-  for (const line of output.split(/\r?\n/)) {
+  for (const line of String(output || '').split(/\r?\n/)) {
     const m = DIAG.exec(line.trim());
     if (m) diagnostics.push({ file: m[1], line: +m[2], col: +m[3], severity: m[4].toLowerCase(), code: m[5], message: m[6] });
     else if (/^error\s+AL\w+:/i.test(line.trim())) {
       const g = /^error\s+(AL\w+):\s*(.*)$/i.exec(line.trim());
       diagnostics.push({ file: '', line: 0, col: 0, severity: 'error', code: g[1], message: g[2] });
     }
+  }
+  return diagnostics;
+}
+
+// A location uri from the error log: a plain path (what alc writes) or a file: URI.
+function uriToPath(uri) {
+  if (!uri) return '';
+  if (/^file:/i.test(uri)) { try { return require('url').fileURLToPath(uri); } catch { return decodeURIComponent(uri.replace(/^file:\/*/i, '')); } }
+  return uri;
+}
+
+// Diagnostics from the JSON file alc writes with /errorlog:<file> (format "0.2": issues[] with ruleId,
+// locations[].analysisTarget[].uri/region, shortMessage, properties.severity/category). The file is UTF-8,
+// so paths keep their real characters. Issues suppressed in source (#pragma) are counted, not listed:
+// the console does not print them either. null when the file is missing or is not that JSON.
+function parseErrorLog(file) {
+  let log;
+  try { log = readJson(file); } catch { return null; }
+  if (!log || typeof log !== 'object' || !Array.isArray(log.issues)) return null;
+  const diagnostics = [];
+  let suppressed = 0;
+  for (const issue of log.issues) {
+    if (!issue || typeof issue !== 'object') continue;
+    const props = issue.properties || {};
+    if (String(props.isSuppressedInSource).toLowerCase() === 'true') { suppressed++; continue; }
+    const target = (((issue.locations || [])[0] || {}).analysisTarget || [])[0] || {};
+    const region = target.region || {};
+    diagnostics.push({
+      file: uriToPath(target.uri),
+      line: +region.startLine || 0,
+      col: +region.startColumn || 0,
+      severity: String(props.severity || 'warning').toLowerCase(),
+      code: String(issue.ruleId || ''),
+      message: String(issue.shortMessage || issue.fullMessage || ''),
+      ...(props.category ? { category: String(props.category) } : {}),
+    });
+  }
+  return { diagnostics, suppressed };
+}
+
+function compileProject(compiler, project, opts) {
+  const outDir = opts.outDir;
+  fs.rmSync(outDir, { recursive: true, force: true });
+  fs.mkdirSync(outDir, { recursive: true });
+  const errorLog = path.join(outDir, 'errorlog.json');
+  const args = [...compiler.args, `/project:${project.dir}`, `/packagecachepath:${opts.cacheDir}`, `/outfolder:${outDir}`, `/errorlog:${errorLog}`];
+  for (const a of opts.analyzers || []) args.push(`/analyzer:${a}`);
+  if (opts.ruleset) args.push(`/ruleset:${opts.ruleset}`);
+
+  const started = Date.now();
+  const r = spawnSync(compiler.cmd, args, { cwd: opts.cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: opts.timeoutMs || 240000, windowsHide: true });
+  const output = `${r.stdout || ''}\n${r.stderr || ''}`;
+  // The error log is the source; the console only when the log is missing or unreadable, or when it
+  // lists no error although the console does (a log cut short must not turn a red compile green).
+  const log = parseErrorLog(errorLog);
+  const consoleDiags = log ? null : parseConsole(output);
+  let diagnostics;
+  let diagSource;
+  if (!log) { diagnostics = consoleDiags; diagSource = 'console'; }
+  else {
+    const fromConsole = log.diagnostics.some((d) => d.severity === 'error') ? [] : parseConsole(output).filter((d) => d.severity === 'error');
+    if (fromConsole.length) { diagnostics = [...log.diagnostics, ...fromConsole]; diagSource = 'errorlog+console'; }
+    else { diagnostics = log.diagnostics; diagSource = 'errorlog'; }
   }
   let apps = [];
   try { apps = fs.readdirSync(outDir).filter((f) => f.endsWith('.app')).map((f) => path.join(outDir, f)); } catch { /* none */ }
@@ -264,6 +319,9 @@ function compileProject(compiler, project, opts) {
     warnings: diagnostics.filter((d) => d.severity === 'warning'),
     apps,
     tail: output.trim().split(/\r?\n/).slice(-15).join('\n'),
+    diagSource,
+    suppressed: log ? log.suppressed : 0,
+    errorLog: log ? errorLog : null,
   };
 }
 
@@ -402,6 +460,8 @@ function verifyAllUnlocked(root, opts = {}) {
       cacheDir, outDir: path.join(runDir, 'out', slug), cwd: root,
       analyzers: l2 ? l2.dlls : [], ruleset: l2 ? l2.ruleset : null,
     });
+    // The run folder is deleted below: keep this compile's error log beside state.json.
+    r.errorLog = keepErrorLog(root, slug, r.errorLog);
     results.push({ project: p, l2, symbolsFrom: cache.symbolsFrom, ...r });
     if (!r.errors.length && r.exitCode === 0 && r.apps.length) built.set(p, r.apps);
   }
@@ -411,6 +471,27 @@ function verifyAllUnlocked(root, opts = {}) {
   const status = errors ? 'red' : toolFailure ? 'tool-failure' : skipped.length ? 'partial' : 'green';
   try { fs.rmSync(runDir, { recursive: true, force: true }); } catch { /* best effort */ }
   return { status, results, compiler, bcMajor, cfg, projects };
+}
+
+// Where a run's diagnostics came from, over the projects it compiled: 'errorlog', 'console', or
+// 'mixed' when the projects differ (also when one of them needed both). null when nothing compiled.
+function diagSourceOf(results) {
+  const used = [...new Set((results || []).filter((r) => r && r.diagSource).map((r) => r.diagSource))];
+  if (!used.length) return null;
+  return used.length === 1 && used[0] !== 'errorlog+console' ? used[0] : 'mixed';
+}
+
+// Copy a project's error log to <state>/errorlogs/<slug>.errorLog.json; returns that path or null.
+// A stale copy from an earlier run is removed first, so the folder never shows an older compile.
+function keepErrorLog(root, slug, file) {
+  const kept = path.join(root, STATE_DIR, 'errorlogs', `${slug}.errorLog.json`);
+  try { fs.rmSync(kept, { force: true }); } catch { /* in use */ }
+  if (!file) return null;
+  try {
+    fs.mkdirSync(path.dirname(kept), { recursive: true });
+    fs.copyFileSync(file, kept);
+    return kept;
+  } catch { return null; }
 }
 
 // One compile per repo at a time: two alc processes on the same project collide on the
@@ -455,4 +536,4 @@ function releaseLock(file) {
   } catch { /* already gone */ }
 }
 
-module.exports = { STATE_DIR, DEFAULT_AL_TOOL, mainCheckout, loadConfig, findProjects, findCompiler, targetBcMajor, fingerprint, readState, writeState, ensureStateDir, appendHistory, verifyAll };
+module.exports = { STATE_DIR, DEFAULT_AL_TOOL, mainCheckout, loadConfig, findProjects, findCompiler, targetBcMajor, fingerprint, readState, writeState, ensureStateDir, appendHistory, verifyAll, compileProject, parseErrorLog, parseConsole, diagSourceOf };

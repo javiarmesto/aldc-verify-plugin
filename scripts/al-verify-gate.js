@@ -119,7 +119,10 @@ function main() {
     ? `alc ${result.compiler.version}${result.compiler.pinned ? '' : t('unpinned')}`
     : 'alc';
   const now = new Date().toISOString();
-  const save = (slotPatch, patch, event) => {
+  // Which file the diagnostics came from (alc's error log or the console), recorded with the event.
+  const diagnostics = env.diagSourceOf(result.results);
+  const save = (slotPatch, patch, compiled) => {
+    const event = diagnostics ? { ...compiled, diagnostics } : compiled;
     // Re-read right before writing: another gate may have saved while we compiled.
     const fresh = env.readState(root);
     const next = { ...fresh, ...patch, lastRun: now, history: env.appendHistory(fresh, { ...event, ...(sub ? { agent: input.agent_type || sub } : {}) }, HISTORY) };

@@ -46,11 +46,12 @@ function main() {
 
   const c = result.compiler;
   const report = {
-    level, root, bcMajor: result.bcMajor, status: result.status,
+    level, root, bcMajor: result.bcMajor, status: result.status, diagnostics: env.diagSourceOf(result.results),
     compiler: { version: c.version, source: c.source, pinned: !!c.pinned, path: c.cmd },
     projects: result.results.map((r) => ({
       project: r.project.rel, name: r.project.manifest.name, skipped: r.skipped || null, symbolsFrom: r.symbolsFrom || null,
       seconds: r.seconds, exitCode: r.exitCode,
+      diagnostics: r.diagSource || null, errorLog: r.errorLog ? rel(root, r.errorLog) : null, suppressed: r.suppressed || 0,
       analyzers: r.l2 ? { names: r.l2.names, requested: r.l2.requested, missing: r.l2.missing, source: r.l2.source, ruleset: r.l2.ruleset } : null,
       errors: (r.errors || []).map((d) => ({ ...d, file: d.file && rel(root, d.file) })),
       warnings: (r.warnings || []).map((d) => ({ ...d, file: d.file && rel(root, d.file) })),
@@ -64,7 +65,7 @@ function main() {
     const cfg = env.loadConfig(root);
     const projects = env.findProjects(root);
     const state = env.readState(root);
-    env.writeState(root, { ...state, attempts: 0, releasedFp: null, history: env.appendHistory(state, { status: 'green', via: 'al-verify', afterBlocks: state.attempts || 0 }), lastGreen: env.fingerprint(root, projects, { bcMajor: env.targetBcMajor(cfg, projects), compiler: cfg.compiler }), lastRun: new Date().toISOString() });
+    env.writeState(root, { ...state, attempts: 0, releasedFp: null, history: env.appendHistory(state, { status: 'green', via: 'al-verify', afterBlocks: state.attempts || 0, diagnostics: report.diagnostics }), lastGreen: env.fingerprint(root, projects, { bcMajor: env.targetBcMajor(cfg, projects), compiler: cfg.compiler }), lastRun: new Date().toISOString() });
   }
 
   if (args.json) { console.log(JSON.stringify(report, null, 2)); return report.projects.some((p) => p.errors.length) ? 1 : 0; }
@@ -88,6 +89,8 @@ function main() {
       l2Incomplete = true;
     }
     if (p.symbolsFrom && p.symbolsFrom !== '.alpackages') out.push(t('symbolsFrom', p.symbolsFrom));
+    if (p.diagnostics && p.diagnostics !== 'errorlog') out.push(t('diagFromConsole', p.diagnostics));
+    if (p.suppressed) out.push(t('suppressedInSource', p.suppressed));
     if (p.warnings.length) out.push(`    ${countBy(p.warnings, 'code').slice(0, 10).map(([k, n]) => `${k}×${n}`).join(', ')}`);
     if (p.exitCode !== 0 && !p.errors.length) out.push(t('alcNoDiagShort'));
     allErrors.push(...p.errors);
